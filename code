@@ -1,0 +1,85 @@
+import tensorflow as tf
+import tensorflow_datasets as tfds
+import numpy as np
+import matplotlib.pyplot as plt
+from google.colab import files
+from tensorflow.keras.preprocessing import image
+
+print(" Đang tải dữ liệu 102 loại hoa. Vui lòng đợi...")
+(train_ds, val_ds, test_ds), metadata = tfds.load(
+    'oxford_flowers102',
+    split=['train', 'validation', 'test'],
+    with_info=True,
+    as_supervised=True,
+)
+
+num_classes = metadata.features['label'].num_classes
+get_label_name = metadata.features['label'].int2str
+
+IMG_SIZE = 224
+BATCH_SIZE = 32
+
+def format_image(img, label):
+    img = tf.cast(img, tf.float32) / 255.0  
+    img = tf.image.resize(img, (IMG_SIZE, IMG_SIZE)) 
+    return img, label
+
+train_batches = train_ds.map(format_image).shuffle(1000).batch(BATCH_SIZE).prefetch(tf.data.AUTOTUNE)
+val_batches = val_ds.map(format_image).batch(BATCH_SIZE).prefetch(tf.data.AUTOTUNE)
+
+
+print(" Đang khởi tạo AI nhận diện...")
+base_model = tf.keras.applications.MobileNetV2(
+    input_shape=(IMG_SIZE, IMG_SIZE, 3),
+    include_top=False,
+    weights='imagenet'
+)
+base_model.trainable = False 
+
+model = tf.keras.Sequential([
+  base_model,
+  tf.keras.layers.GlobalAveragePooling2D(),
+  tf.keras.layers.Dense(num_classes, activation='softmax')
+])
+
+model.compile(optimizer='adam',
+              loss='sparse_categorical_crossentropy',
+              metrics=['accuracy'])
+
+print(" Bắt đầu quá trình huấn luyện (khoảng vài phút)...")
+epochs = 5
+model.fit(
+    train_batches,
+    epochs=epochs,
+    validation_data=val_batches
+)
+print(" Huấn luyện hoàn tất!")
+
+print("\n" + "*"*50)
+print(" BƯỚC DỰ ĐOÁN ")
+print("Vui lòng nhấn nút 'Choose Files' bên dưới để tải ảnh hoa của bạn lên:")
+print("*"*50 + "\n")
+
+uploaded = files.upload()
+
+for fn in uploaded.keys():
+    img_path = fn
+    img = image.load_img(img_path, target_size=(IMG_SIZE, IMG_SIZE))
+    img_array = image.img_to_array(img)
+    img_array = img_array / 255.0
+    img_array = tf.expand_dims(img_array, 0) 
+
+    predictions = model.predict(img_array)
+    class_idx = np.argmax(predictions[0])
+    confidence = 100 * np.max(predictions[0])
+    
+    flower_name = get_label_name(class_idx).capitalize()
+    print("\n" + "="*50)
+    print(f" KẾT QUẢ DỰ ĐOÁN: Đây là loài '{flower_name}'")
+    print(f" Độ tin cậy (Chính xác): {confidence:.2f}%")
+    print("="*50 + "\n")
+   
+    plt.imshow(image.load_img(img_path))
+    plt.axis('off')
+    plt.title(f"Du doan: {flower_name} ({confidence:.2f}%)")
+    plt.show()
